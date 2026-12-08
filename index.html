@@ -63,7 +63,7 @@ let items=[], db="";
 /* 카드 묶음(v1.…)을 읽는다. 주소의 # 뒤에서, 안 되면 붙여 넣은 글에서 */
 function load(text){
   let pay=null; try{ pay=decode(text); }catch(e){ pay=null; }
-  items=(Array.isArray(pay?.items)?pay.items:[]).map(o=>({kind:o?.kind==="word"?"word":"cs",tag:String(o?.tag||"").slice(0,24),front:String(o?.front||"").trim().slice(0,80),back:String(o?.back||"").trim().slice(0,160)})).filter(o=>o.front&&o.back);
+  items=(Array.isArray(pay?.items)?pay.items:[]).map(o=>({kind:o?.kind==="word"?"word":"cs",tag:String(o?.tag||"").slice(0,24),front:String(o?.front||"").trim().slice(0,80),back:String(o?.back||"").trim().slice(0,200)})).filter(o=>o.front&&o.back);
   db=String(pay?.db||"");
   return items.length>0&&DB_OK.test(db)&&!/voca300_sync/.test(db);
 }
