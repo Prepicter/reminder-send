@@ -34,14 +34,15 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
   <div id="st" class="st" role="status"><span class="spin"></span><span>준비하는 중…</span></div>
   <div id="act"></div>
   <ul id="list" hidden></ul>
-  <p class="hint">문제공방에서 보낸 카드를 리마인더 단어장(Firebase)에 합칩니다. 앞면(front)이 이미 있는 카드는 건너뜁니다. 다 되면 이 창은 닫아도 됩니다.</p>
+  <p class="hint">문제공방에서 보낸 카드를 리마인더 단어장(Firebase)에 합칩니다. 앞면(front)이 이미 있는 카드는 대소문자·띄어쓰기·괄호를 무시하고 비교해 건너뜁니다. 다 되면 이 창은 닫아도 됩니다.</p>
 </main>
 <script>
 {
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const DB_OK=/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)?\.(firebasedatabase\.app|firebaseio\.com)\/[A-Za-z0-9_\/-]+\.json$/;
-const norm=s=>String(s??"").trim().replace(/\s+/g," ").toLowerCase();
+/* 앞면 비교 키: 대소문자·띄어쓰기·문장부호·괄호 속 내용을 무시해 "TLB"와 "TLB (주소 변환)"도 같은 카드로 본다 */
+const norm=s=>String(s??"").toLowerCase().replace(/\([^)]*\)/g,"").replace(/[^a-z0-9가-힣]/g,"");
 const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 function setSt(cls,html){ const e=$("#st"); e.className="st "+cls; e.innerHTML=html; }
 function decode(h){
@@ -56,7 +57,7 @@ const items=(Array.isArray(pay?.items)?pay.items:[]).map(o=>({kind:o?.kind==="wo
 const db=String(pay?.db||"");
 function render(list,skipped){
   const ul=$("#list"); ul.hidden=!list.length;
-  ul.innerHTML=list.map(o=>`<li class="${skipped?.has(o)?"skip":""}"><b>${esc(o.front)}</b><span><span class="tag">${o.kind==="word"?"단어":"개념"} · ${esc(o.tag)}</span>${esc(o.back)}${skipped?.has(o)?" · 이미 있음":""}</span></li>`).join("");
+  ul.innerHTML=list.map(o=>`<li class="${skipped?.has(o)?"skip":""}"><b>${esc(o.front)}</b><span><span class="tag">${o.kind==="word"?"단어":"개념"} · ${esc(o.tag)}</span>${esc(o.back)}${skipped?.has(o)?` · 이미 있음${skipped.get(o)!==o.front?`(“${esc(skipped.get(o))}”)`:""}`:""}</span></li>`).join("");
 }
 async function send(){
   $("#act").innerHTML="";
@@ -65,9 +66,9 @@ async function send(){
     const r=await fetch(db,{cache:"no-store"}); if(!r.ok) throw new Error("읽기 실패 ("+r.status+")");
     const data=(await r.json())||{};
     const old=Array.isArray(data.items)?data.items:[];
-    const have=new Set(old.map(x=>norm(x?.front)));
-    const now=Date.now(), today=ymd(new Date()); const add=[]; const skipped=new Set();
-    items.forEach(o=>{ const k=norm(o.front); if(have.has(k)){ skipped.add(o); return; } have.add(k);
+    const have=new Map(); old.forEach(x=>{ const k=norm(x?.front); if(k&&!have.has(k)) have.set(k,String(x.front)); });
+    const now=Date.now(), today=ymd(new Date()); const add=[]; const skipped=new Map();
+    items.forEach(o=>{ const k=norm(o.front); if(!k) return; if(have.has(k)){ skipped.set(o,have.get(k)); return; } have.set(k,o.front);
       add.push({id:`cs_${now}_${add.length}`,kind:o.kind,tag:o.tag,front:o.front,back:o.back,created:today}); });
     render(items,skipped);
     if(add.length){
