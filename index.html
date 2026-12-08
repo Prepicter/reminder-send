@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>리마인더 보내기</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ECEFF3,#111318);--paper:light-dark(#fff,#1A1D24);--ink:light-dark(#14171D,#E7E9EE);--muted:light-dark(#5A6270,#9BA3B0);--line:light-dark(#D3D9E1,#333944);--pen:#D62D3A;--ok:light-dark(#1F7A4D,#5CC08C)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;min-height:100vh;display:grid;place-items:start center;padding:max(6vh,20px) 16px}
+main{width:100%;max-width:520px;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:22px;display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:22px;line-height:1.2}
+.big{font-size:40px;font-weight:700;line-height:1}.big small{font-size:16px;font-weight:500;margin-left:4px;color:var(--muted)}
+.st{display:flex;gap:10px;align-items:center;color:var(--muted)}
+.st.ok{color:var(--ok);font-weight:600}.st.err{color:var(--pen);font-weight:600}
+.spin{width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--pen);border-radius:50%;animation:s .8s linear infinite;flex:none}
+@keyframes s{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+ul{margin:0;padding:0;list-style:none;border-top:1px solid var(--line);max-height:46vh;overflow:auto}
+li{padding:8px 2px;border-bottom:1px solid var(--line);font-size:14px}
+li b{display:block;font-size:15px;overflow-wrap:anywhere}li span{color:var(--muted);overflow-wrap:anywhere}
+li.skip{opacity:.5}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:0 8px;margin-right:6px}
+button{font:inherit;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--pen);background:var(--pen);color:#fff;font-weight:600;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.hint{font-size:13px;color:var(--muted);margin:0}
+</style>
+</head>
+<body>
+<main>
+  <h1>리마인더로 보내기</h1>
+  <div id="count"></div>
+  <div id="st" class="st" role="status"><span class="spin"></span><span>준비하는 중…</span></div>
+  <div id="act"></div>
+  <ul id="list" hidden></ul>
+  <p class="hint">문제공방에서 보낸 카드를 리마인더 단어장(Firebase)에 합칩니다. 앞면(front)이 이미 있는 카드는 건너뜁니다. 다 되면 이 창은 닫아도 됩니다.</p>
+</main>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const DB_OK=/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)?\.(firebasedatabase\.app|firebaseio\.com)\/[A-Za-z0-9_\/-]+\.json$/;
+const norm=s=>String(s??"").trim().replace(/\s+/g," ").toLowerCase();
+const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+function setSt(cls,html){ const e=$("#st"); e.className="st "+cls; e.innerHTML=html; }
+function decode(h){
+  const m=h.match(/^#v1\.([A-Za-z0-9_-]+)$/); if(!m) return null;
+  const b=atob(m[1].replace(/-/g,"+").replace(/_/g,"/"));
+  const u=Uint8Array.from(b,c=>c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(u));
+}
+let pay=null;
+try{ pay=decode(location.hash); }catch(e){ pay=null; }
+const items=(Array.isArray(pay?.items)?pay.items:[]).map(o=>({kind:o?.kind==="word"?"word":"cs",tag:String(o?.tag||"").slice(0,24),front:String(o?.front||"").trim().slice(0,80),back:String(o?.back||"").trim().slice(0,160)})).filter(o=>o.front&&o.back);
+const db=String(pay?.db||"");
+function render(list,skipped){
+  const ul=$("#list"); ul.hidden=!list.length;
+  ul.innerHTML=list.map(o=>`<li class="${skipped?.has(o)?"skip":""}"><b>${esc(o.front)}</b><span><span class="tag">${o.kind==="word"?"단어":"개념"} · ${esc(o.tag)}</span>${esc(o.back)}${skipped?.has(o)?" · 이미 있음":""}</span></li>`).join("");
+}
+async function send(){
+  $("#act").innerHTML="";
+  setSt("","<span class=\"spin\"></span><span>리마인더 단어장을 읽는 중…</span>");
+  try{
+    const r=await fetch(db,{cache:"no-store"}); if(!r.ok) throw new Error("읽기 실패 ("+r.status+")");
+    const data=(await r.json())||{};
+    const old=Array.isArray(data.items)?data.items:[];
+    const have=new Set(old.map(x=>norm(x?.front)));
+    const now=Date.now(), today=ymd(new Date()); const add=[]; const skipped=new Set();
+    items.forEach(o=>{ const k=norm(o.front); if(have.has(k)){ skipped.add(o); return; } have.add(k);
+      add.push({id:`cs_${now}_${add.length}`,kind:o.kind,tag:o.tag,front:o.front,back:o.back,created:today}); });
+    render(items,skipped);
+    if(add.length){
+      setSt("","<span class=\"spin\"></span><span>저장하는 중…</span>");
+      const body={...(typeof data==="object"&&!Array.isArray(data)?data:{}),updatedAt:now,items:[...add,...old]};
+      const w=await fetch(db+"?print=silent",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      if(!w.ok) throw new Error("저장 실패 ("+w.status+")");
+    }
+    history.replaceState(null,"",location.pathname+location.search);
+    setSt("ok",`<span>✓ ${add.length?`새 카드 ${add.length}장을 보냈습니다`:"새로 보낼 카드가 없습니다"}${skipped.size?` · ${skipped.size}장은 이미 있어 건너뜀`:""}</span>`);
+  }catch(e){
+    setSt("err",`<span>${esc(e.message||"보내지 못했습니다")}. 인터넷 연결을 확인한 뒤 다시 시도하세요.</span>`);
+    $("#act").innerHTML=`<button type="button" id="retry">다시 보내기</button>`;
+    $("#retry").onclick=send;
+  }
+}
+if(!items.length||!DB_OK.test(db)||/voca300_sync/.test(db)){
+  setSt("err","<span>보낼 카드가 없습니다. 문제공방의 ‘리마인더로 보내기’ 버튼으로 열어 주세요.</span>");
+}else{
+  $("#count").innerHTML=`<div class="big">${items.length}<small>장</small></div>`;
+  render(items); send();
+}
+}
+</script>
+</body>
+</html>
